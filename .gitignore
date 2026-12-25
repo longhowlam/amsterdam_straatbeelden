@@ -1,6 +1,7 @@
 # Gedownloade afbeeldingen en tijdelijke testmappen
 downloads/
-wijk_analyse_*/thumbnails/
+wijk_analyse_*/*
+!wijk_analyse_*/*.html
 *.jpg
 *.jpeg
 *.tmp
