@@ -916,6 +916,67 @@ def _build_wijk_popup_html(
     )
 
 
+def _dp_simplify_ring(ring: Sequence[Sequence[float]], tol: float) -> list[list[float]]:
+    """Pure-Python Douglas-Peucker vereenvoudiging voor een GeoJSON-ring (in graden)."""
+    pts = [[round(float(p[0]), 5), round(float(p[1]), 5)] for p in ring]
+    if tol <= 0 or len(pts) <= 5:
+        return pts
+
+    def _perp_dist_sq(pt: list[float], a: list[float], b: list[float]) -> float:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        if dx == 0.0 and dy == 0.0:
+            return (pt[0] - a[0]) ** 2 + (pt[1] - a[1]) ** 2
+        t = ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / (dx * dx + dy * dy)
+        t = max(0.0, min(1.0, t))
+        px, py = a[0] + t * dx, a[1] + t * dy
+        return (pt[0] - px) ** 2 + (pt[1] - py) ** 2
+
+    tol_sq = tol * tol
+    keep = [False] * len(pts)
+    keep[0] = True
+    keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        s, e = stack.pop()
+        max_d = -1.0
+        idx = -1
+        for i in range(s + 1, e):
+            d = _perp_dist_sq(pts[i], pts[s], pts[e])
+            if d > max_d:
+                max_d = d
+                idx = i
+        if max_d > tol_sq and idx != -1:
+            keep[idx] = True
+            stack.append((s, idx))
+            stack.append((idx, e))
+
+    simplified = [p for p, k in zip(pts, keep) if k]
+    if len(simplified) < 4:
+        return pts[:4]
+    if simplified[0] != simplified[-1]:
+        simplified.append(simplified[0])
+    return simplified
+
+
+def _simplify_geometry(geom: dict[str, Any], tol: float) -> dict[str, Any]:
+    """Vereenvoudig en rond GeoJSON Polygon/MultiPolygon af (verkleint Folium HTML ~10x)."""
+    gtype = geom.get("type")
+    coords = geom.get("coordinates", [])
+    if gtype == "Polygon":
+        return {
+            "type": "Polygon",
+            "coordinates": [_dp_simplify_ring(r, tol) for r in coords],
+        }
+    if gtype == "MultiPolygon":
+        return {
+            "type": "MultiPolygon",
+            "coordinates": [
+                [_dp_simplify_ring(r, tol) for r in poly] for poly in coords
+            ],
+        }
+    return geom
+
+
 def build_folium_wijk_map(
     wijken_features: list[dict[str, Any]] | str | Path,
     wijk_summary: pd.DataFrame,
@@ -925,6 +986,7 @@ def build_folium_wijk_map(
     output_html: str | Path | None = None,
     center: tuple[float, float] = (52.3676, 4.9041),
     zoom_start: int = 11,
+    simplify_tolerance: float = 0.00015,
 ) -> Any:
     """Bouw een interactieve Folium-kaart van alle Amsterdamse wijken met laagkeuze per kenmerk.
 
@@ -972,6 +1034,12 @@ def build_folium_wijk_map(
         show=False,
     ).add_to(fmap)
 
+    # Vereenvoudig wijk-geometrie eenmalig voor snelle, compacte interactieve kaarten
+    simplified_geoms = [
+        _simplify_geometry(feat["geometry"], simplify_tolerance)
+        for feat in wijken_features
+    ]
+
     for kenmerk in label_list:
         vals = wijk_summary[kenmerk].dropna().to_numpy(dtype=float)
         if len(vals) == 0:
@@ -985,7 +1053,7 @@ def build_folium_wijk_map(
         colormap = cm.LinearColormap(colors=palette, vmin=vmin, vmax=vmax)
 
         enriched_features: list[dict[str, Any]] = []
-        for feat in wijken_features:
+        for feat, simp_geom in zip(wijken_features, simplified_geoms):
             props = dict(feat.get("properties", {}))
             code = str(props.get("code", ""))
             naam = str(props.get("naam", code))
@@ -1011,22 +1079,19 @@ def build_folium_wijk_map(
                 )
                 score_str = "n.v.t."
 
-            props.update(
-                {
-                    "_wijk": naam,
-                    "_stadsdeel": stadsdeel,
-                    "_n_images": n_img,
-                    "_top_kenmerk": top_k,
-                    "_score_str": score_str,
-                    "_fill_color": fill_color,
-                    "_popup_html": popup_html,
-                }
-            )
             enriched_features.append(
                 {
                     "type": "Feature",
-                    "geometry": feat["geometry"],
-                    "properties": props,
+                    "geometry": simp_geom,
+                    "properties": {
+                        "_wijk": naam,
+                        "_stadsdeel": stadsdeel,
+                        "_n_images": n_img,
+                        "_top_kenmerk": top_k,
+                        "_score_str": score_str,
+                        "_fill_color": fill_color,
+                        "_popup_html": popup_html,
+                    },
                 }
             )
 
