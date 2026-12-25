@@ -47,7 +47,9 @@ __all__ = [
     "score_thumbnails_with_siglip",
     "summarize_by_wijk",
     "plot_wijk_choropleth",
+    "plot_samples_map",
     "build_folium_wijk_map",
+    "build_folium_samples_map",
     "run_full_pipeline",
 ]
 
@@ -1131,6 +1133,301 @@ def build_folium_wijk_map(
         fg.add_to(fmap)
 
     folium.LayerControl(collapsed=False).add_to(fmap)
+
+    if output_html is not None:
+        html_path = Path(output_html)
+        html_path.parent.mkdir(parents=True, exist_ok=True)
+        fmap.save(str(html_path))
+
+    return fmap
+
+
+_STADSDEEL_COLORS: dict[str, str] = {
+    "Centrum": "#e11d48",
+    "West": "#2563eb",
+    "Zuid": "#7c3aed",
+    "Oost": "#059669",
+    "Noord": "#d97706",
+    "Nieuw-West": "#0891b2",
+    "Zuidoost": "#db2777",
+    "Westpoort": "#475569",
+    "Weesp": "#65a30d",
+}
+
+
+def plot_samples_map(
+    wijken_features: list[dict[str, Any]] | str | Path,
+    samples_df: pd.DataFrame,
+    *,
+    ax: Any = None,
+    output_png: str | Path | None = None,
+    title: str | None = None,
+) -> Any:
+    """Teken een statisch kaartplaatje van Amsterdam met alle wijkcontouren en gesampelde locaties."""
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import PatchCollection
+    from matplotlib.patches import Polygon as MplPolygon
+
+    if isinstance(wijken_features, (str, Path)):
+        wijken_features = json.loads(Path(wijken_features).read_text(encoding="utf-8"))["features"]
+
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(11, 8.5))
+    else:
+        fig = ax.figure
+
+    # Teken Amsterdamse wijkpolygonen als nette achtergrond
+    wijk_patches: list[MplPolygon] = []
+    for feat in wijken_features:
+        for poly in _iter_polygons(feat["geometry"]):
+            if poly:
+                wijk_patches.append(MplPolygon(poly[0], closed=True))
+
+    ax.add_collection(
+        PatchCollection(
+            wijk_patches,
+            facecolor="#f8fafc",
+            edgecolor="#94a3b8",
+            linewidth=0.6,
+            zorder=1,
+        )
+    )
+
+    for sd, grp in samples_df.groupby("stadsdeel"):
+        color = _STADSDEEL_COLORS.get(str(sd), "#2563eb")
+        ax.scatter(
+            grp["lon"],
+            grp["lat"],
+            s=4.5,
+            alpha=0.65,
+            color=color,
+            label=f"{sd} ({len(grp)})",
+            zorder=2,
+            linewidths=0,
+        )
+
+    ax.autoscale_view()
+    ax.set_aspect(1.0 / np.cos(np.radians(52.37)))
+    ax.set_axis_off()
+    n_wijken = samples_df["wijk_naam"].nunique() if "wijk_naam" in samples_df.columns else "?"
+    ax.set_title(
+        title or f"Amsterdam — {len(samples_df):,} gesampelde locaties over {n_wijken} wijken",
+        fontsize=13,
+        pad=10,
+    )
+    ax.legend(
+        title="Stadsdeel",
+        loc="upper left",
+        bbox_to_anchor=(1.01, 1.0),
+        frameon=True,
+        markerscale=2.8,
+        fontsize=9,
+    )
+
+    if output_png is not None:
+        png_path = Path(output_png)
+        png_path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(png_path, dpi=150, bbox_inches="tight")
+
+    return ax
+
+
+def build_folium_samples_map(
+    wijken_features: list[dict[str, Any]] | str | Path,
+    samples_df: pd.DataFrame,
+    *,
+    output_html: str | Path | None = None,
+    center: tuple[float, float] = (52.3676, 4.9041),
+    zoom_start: int = 11,
+    simplify_tolerance: float = 0.00015,
+    thumb_width: int = 260,
+) -> Any:
+    """Bouw een snelle interactieve Folium-kaart (Canvas) met alle 7.500 punten + hover-thumbnail.
+
+    Gebruikt Leaflet's Canvas-renderer zodat ook 7.500+ punten vloeiend (60 FPS) zoomen en
+    pannen. Bij **hover** over een punt verschijnt direct een popup met de straat-thumbnail
+    (laadt eerst het lokale bestand onder ``thumbnails/<wijk_code>/`` en valt anders
+    automatisch terug op de live Amsterdam Panorama Thumbnail API). Klik op een punt om
+    de popup vast te zetten.
+    """
+    import folium
+    from branca.element import Element
+
+    if isinstance(wijken_features, (str, Path)):
+        wijken_features = json.loads(Path(wijken_features).read_text(encoding="utf-8"))["features"]
+
+    fmap = folium.Map(
+        location=list(center),
+        zoom_start=zoom_start,
+        tiles=None,
+        prefer_canvas=True,
+        control_scale=True,
+    )
+    folium.TileLayer(
+        tiles="https://service.pdok.nl/brt/achtergrondkaart/wmts/v2_0/grijs/EPSG:3857/{z}/{x}/{y}.png",
+        attr="Kaartgegevens © Kadaster / PDOK (BRT-Achtergrondkaart)",
+        name="PDOK Grijs",
+        show=True,
+    ).add_to(fmap)
+    folium.TileLayer("OpenStreetMap", name="OpenStreetMap", show=False).add_to(fmap)
+
+    # Subtiele wijkcontouren als referentielaag
+    wijk_outline = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": _simplify_geometry(f["geometry"], simplify_tolerance),
+                "properties": {"naam": f["properties"].get("naam", "")},
+            }
+            for f in wijken_features
+        ],
+    }
+    folium.GeoJson(
+        wijk_outline,
+        name="Wijkcontouren (110 wijken)",
+        style_function=lambda _: {
+            "fillColor": "transparent",
+            "color": "#64748b",
+            "weight": 0.9,
+            "fillOpacity": 0.0,
+        },
+        interactive=False,
+    ).add_to(fmap)
+
+    # Compacte punt-data voor snelle Leaflet Canvas rendering:
+    # [lat, lon, wijk_naam, stadsdeel, mission_year, pano_id, heading, wijk_code]
+    points_payload: list[list[Any]] = []
+    for row in samples_df.itertuples(index=False):
+        points_payload.append(
+            [
+                round(float(row.lat), 5),
+                round(float(row.lon), 5),
+                str(getattr(row, "wijk_naam", "")),
+                str(getattr(row, "stadsdeel", "")),
+                str(getattr(row, "mission_year", "")),
+                str(row.pano_id),
+                round(float(getattr(row, "heading", 0.0)), 1),
+                str(getattr(row, "wijk_code", "")),
+            ]
+        )
+
+    map_var = fmap.get_name()
+    points_json = json.dumps(points_payload, ensure_ascii=False, separators=(",", ":"))
+    colors_json = json.dumps(_STADSDEEL_COLORS, ensure_ascii=False)
+
+    legend_items = "".join(
+        f"<div style='display:flex;align-items:center;gap:6px;margin:2px 0;'>"
+        f"<span style='display:inline-block;width:10px;height:10px;border-radius:50%;background:{col};'></span>"
+        f"<span>{sd}</span></div>"
+        for sd, col in _STADSDEEL_COLORS.items()
+    )
+
+    js_script = f"""
+    <style>
+      .pano-hover-card {{
+        font-family: Segoe UI, Arial, sans-serif;
+        font-size: 12px;
+        width: {thumb_width + 8}px;
+      }}
+      .pano-hover-card img {{
+        width: {thumb_width}px;
+        height: {int(round(thumb_width / 1.5))}px;
+        object-fit: cover;
+        border-radius: 4px;
+        margin-top: 6px;
+        background: #e2e8f0;
+        display: block;
+      }}
+    </style>
+    <div style="
+      position: fixed; bottom: 26px; left: 14px; z-index: 9999;
+      background: rgba(255,255,255,0.93); padding: 10px 12px; border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2); font-family: Segoe UI, Arial, sans-serif;
+      font-size: 11.5px; line-height: 1.3;
+    ">
+      <div style="font-weight:700;margin-bottom:4px;">Gesampelde locaties ({len(points_payload):,})</div>
+      <div style="color:#475569;margin-bottom:6px;font-size:10.5px;">Hover voor thumbnail &middot; Klik om vast te zetten</div>
+      {legend_items}
+    </div>
+    <script>
+    (function() {{
+      function initSamplesLayer() {{
+        var map = window["{map_var}"];
+        if (!map) {{
+          setTimeout(initSamplesLayer, 100);
+          return;
+        }}
+        var points = {points_json};
+        var sdColors = {colors_json};
+        var renderer = L.canvas({{ padding: 0.5 }});
+        var layerGroup = L.layerGroup().addTo(map);
+        var hoverPopup = L.popup({{
+          closeButton: false,
+          autoPan: false,
+          offset: L.point(0, -6),
+          maxWidth: {thumb_width + 30}
+        }});
+        var pinnedPopup = null;
+
+        function buildHtml(p, isPinned) {{
+          var lat = p[0], lon = p[1], wijk = p[2], sd = p[3], yr = p[4], pid = p[5], hdg = p[6], wcode = p[7];
+          var hdgPad = String(Math.round(hdg)).padStart(3, '0');
+          var localSrc = "thumbnails/" + encodeURIComponent(wcode) + "/" + encodeURIComponent(pid) + "_h" + hdgPad + ".jpg";
+          var apiSrc = "{PANORAMA_API_BASE}/thumbnail/" + encodeURIComponent(pid) +
+                       "/?width={thumb_width}&fov=90&heading=" + encodeURIComponent(hdg) + "&horizon=0.3&aspect=1.5";
+          var hiResSrc = "{PANORAMA_API_BASE}/thumbnail/" + encodeURIComponent(pid) +
+                         "/?width=1200&fov=90&heading=" + encodeURIComponent(hdg) + "&horizon=0.3&aspect=1.5";
+          var linkHtml = isPinned
+            ? "<div style='margin-top:5px;'><a href='" + hiResSrc + "' target='_blank' rel='noopener'>Open hoge resolutie (1200px) &nearr;</a></div>"
+            : "";
+          return "<div class='pano-hover-card'>" +
+                 "<div><b>" + wijk + "</b> <span style='color:#475569;'>(" + sd + ")</span></div>" +
+                 "<div style='color:#64748b;font-size:11px;'>Jaar: " + yr + " &middot; heading: " + hdg + "&deg;</div>" +
+                 "<img src='" + localSrc + "' onerror=\\"this.onerror=null;this.src='" + apiSrc + "';\\" alt='thumbnail'/>" +
+                 linkHtml +
+                 "</div>";
+        }}
+
+        for (var i = 0; i < points.length; i++) {{
+          (function(p) {{
+            var col = sdColors[p[3]] || "#2563eb";
+            var marker = L.circleMarker([p[0], p[1]], {{
+              renderer: renderer,
+              radius: 3.2,
+              color: col,
+              weight: 0.6,
+              fillColor: col,
+              fillOpacity: 0.78
+            }});
+            marker.on("mouseover", function() {{
+              if (pinnedPopup && map.hasLayer(pinnedPopup)) return;
+              hoverPopup.setLatLng([p[0], p[1]]).setContent(buildHtml(p, false)).openOn(map);
+            }});
+            marker.on("mouseout", function() {{
+              if (map.hasLayer(hoverPopup)) map.closePopup(hoverPopup);
+            }});
+            marker.on("click", function() {{
+              if (map.hasLayer(hoverPopup)) map.closePopup(hoverPopup);
+              pinnedPopup = L.popup({{ maxWidth: {thumb_width + 30} }})
+                .setLatLng([p[0], p[1]])
+                .setContent(buildHtml(p, true))
+                .openOn(map);
+            }});
+            marker.addTo(layerGroup);
+          }})(points[i]);
+        }}
+      }}
+      if (document.readyState === "complete") {{
+        initSamplesLayer();
+      }} else {{
+        window.addEventListener("load", initSamplesLayer);
+      }}
+    }})();
+    </script>
+    """
+    fmap.get_root().html.add_child(Element(js_script))
+    folium.LayerControl(collapsed=True).add_to(fmap)
 
     if output_html is not None:
         html_path = Path(output_html)
