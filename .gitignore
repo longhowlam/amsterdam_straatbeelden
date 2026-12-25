@@ -1,4 +1,12 @@
+# Gedownloade afbeeldingen en tijdelijke testmappen
 downloads/
+wijk_analyse_*/thumbnails/
+*.jpg
+*.jpeg
+*.tmp
+_test_*/
+
+# Python & Jupyter
 __pycache__/
 *.pyc
 .ipynb_checkpoints/

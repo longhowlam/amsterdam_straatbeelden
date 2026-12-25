@@ -145,6 +145,7 @@ In deze repository staan twee bestanden om direct met deze API's aan de slag te 
   * `find_panoramas(...)` — zoekt opnames op WGS84 of RD met filters voor `radius`, `mission_year`, `tags`, `timestamp_after`/`timestamp_before` en `selection` (`"newest"` / `"nearest"`).
   * `download_panoramas(locations, output_dir, ...)` — downloadt automatisch thumbnails (`width`, `fov`, `heading="auto"` of lijst van kijkrichtingen, `horizon`, `aspect`) of volledige 360°-beelden (`equirectangular_full`/`medium`/`small`, `cubic_preview`) voor één of meerdere adressen, coördinaten of dicts, en slaat optioneel `metadata.json` op.
 * **`amsterdam_panorama_demo.ipynb`** — interactief Jupyter notebook met uitgewerkte voorbeelden voor adressen, jaarfilters, WGS84/RD-coördinaten, 4-richtingen kompasviews, 360°-downloads én zero-shot beeldanalyse / embeddings met **Google SigLIP 2**.
+* **`amsterdam_wijken_analyse.py`** & **`amsterdam_wijken_siglip_analyse.ipynb`** — hervatbare bulk-pipeline voor 7.500 gestratificeerde straatbeelden over alle 110 Amsterdamse wijken, parallelle thumbnail-downloads, batched SigLIP 2-scoring (Nederlands) en choropleth-kaarten per kenmerk.
 
 ### Snel voorbeeld in Python
 
