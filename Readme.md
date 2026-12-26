@@ -136,9 +136,9 @@ https://api.data.amsterdam.nl/panorama/panoramas/?near=4.8926,52.3731&srid=4326&
 
 ---
 
-## 4. Python-module & Demo Notebook
+## 4. Python-modules, Notebooks & Visualisaties
 
-In deze repository staan twee bestanden om direct met deze API's aan de slag te gaan (zonder externe packages voor de downloader zelf; het notebook gebruikt `PIL` en `matplotlib` voor weergave):
+In deze repository staan de volgende scripts, notebooks en visualisaties om direct met deze API's aan de slag te gaan (zonder externe packages voor de basis-downloader; de notebooks gebruiken o.a. `PIL`, `matplotlib`, `torch`, `transformers`, `folium`, `umap-learn` en `plotly`):
 
 * **`amsterdam_panorama.py`** — herbruikbare Python-module (én CLI-script) met o.a.:
   * `geocode_address(address)` — zet adressen/straten/postcodes om via PDOK Locatieserver v3.1 (WGS84 & RD).
@@ -174,4 +174,28 @@ resultaten = download_panoramas(
 ```powershell
 python amsterdam_panorama.py "Dam 1, Amsterdam" "52.3752,4.8840" --year 2022 --width 1200 --output-dir downloads
 ```
+
+---
+
+## 5. Standalone Interactieve HTML-webapp (`amsterdam_wijken_dashboard.html`)
+
+Voor directe verkenning zonder Python of Jupyter is er een **100% zelfstandige interactieve HTML-file** gemaakt: **`amsterdam_wijken_dashboard.html`** (~792 KB). Je kunt dit bestand direct in elke moderne browser openen (of hosten via GitHub Pages).
+
+### Functionaliteit
+* **Linker bedieningspaneel:**
+  * **Kaarttype:** schakel tussen 4 openbare PDOK-basiskaarten zonder API-key (*PDOK Grijs*, *PDOK Pastel*, *PDOK Standaard*, *PDOK Luchtfoto*).
+  * **Straatbeeld-kenmerk (SigLIP 2):** kies een van de 8 Nederlandse kenmerken (*historische bakstenen gebouwen*, *moderne glazen kantoortorens*, *een gracht met water en boten*, *bomen en groen*, *geparkeerde fietsen op straat*, *auto's en wegverkeer*, *een bouwplaats of steigers*, *woonhuizen of appartementen*).
+  * **Punten & weergave:** schakel tussen **`Top matches`** (met slider voor het aantal best overeenkomende locaties, bijv. top 250), **`Alle (7.477)`** of **`Uit`**, plus transparantie-slider voor de wijkvlakken en een **stadsdeel-filter**.
+  * **Legenda & klikbare Top 5 wijken:** directe kleurenschaal (5e–95e percentiel) en klikbare ranglijst om meteen naar een wijk te zoomen.
+* **Rechterpaneel met twee tabs:**
+  * **Tab 1 — `Kaart & Wijken`:** interactieve Leaflet Canvas-kaart met alle 110 Amsterdamse wijken (hover & klik tonen de volledige 8-kenmerken staafgrafiek) én de 7.477 gesampelde locaties (hover toont on-demand de live online Amsterdam Panorama-thumbnail + score; klik zet de popup vast met alle 8 individuele fotoscores en een link naar de `1200 px` versie).
+  * **Tab 2 — `README & Werkwijze`:** ingebouwde Nederlandstalige toelichting op de datavergaring, gestratificeerde sampling, thumbnail-API en zero-shot scoring met Google SigLIP 2.
+
+### Opnieuw genereren (na een nieuwe run of aangepaste labels)
+
+```powershell
+conda activate datascience
+python build_standalone_dashboard.py --data-dir wijk_analyse_7500 -o amsterdam_wijken_dashboard.html
+```
+
 
