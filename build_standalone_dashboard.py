@@ -729,9 +729,10 @@ def _render_html(payload: dict[str, Any]) -> str:
       text-decoration: underline;
     }}
 
-    /* Voorkom knipperen bij hover-popups doordat de popup de muis niet onderschept */
-    .hover-only-popup {{
-      pointer-events: none;
+    /* Voorkom knipperen bij hover-popups doordat de popup en alle child-elementen de muis niet onderscheppen */
+    .hover-only-popup,
+    .hover-only-popup * {{
+      pointer-events: none !important;
     }}
 
     /* ---------- TAB 2: README / WERKWIJZE ---------- */
@@ -1105,6 +1106,8 @@ def _render_html(payload: dict[str, Any]) -> str:
       }}
 
       // ---------- Leaflet kaart opzetten ----------
+      // Met preferCanvas: true (zonder tweede L.canvas()) delen wijken en punten exact één <canvas>,
+      // zodat Leaflet's hit-testing zowel hover/click op punten als op onderliggende wijken afhandelt.
       const map = L.map("map", {{
         center: [52.3676, 4.9041],
         zoom: 12,
@@ -1257,6 +1260,7 @@ def _render_html(payload: dict[str, Any]) -> str:
             if (map.hasLayer(wijkHoverPopup)) map.closePopup(wijkHoverPopup);
           }});
           layer.on("click", (e) => {{
+            L.DomEvent.stopPropagation(e);
             if (map.hasLayer(wijkHoverPopup)) map.closePopup(wijkHoverPopup);
             pinnedPopup = L.popup({{ maxWidth: 370 }})
               .setLatLng(e.latlng)
@@ -1266,8 +1270,7 @@ def _render_html(payload: dict[str, Any]) -> str:
         }},
       }}).addTo(map);
 
-      // ---------- 7.477 Gesampelde punten (subtiele Canvas-laag + live online thumbnail hover) ----------
-      const canvasRenderer = L.canvas({{ padding: 0.5 }});
+      // ---------- 7.477 Gesampelde punten (zelfde Canvas-renderer bovenop wijken + live online thumbnail hover) ----------
       const pointsLayerGroup = L.layerGroup().addTo(map);
       const hoverPointPopup = L.popup({{
         closeButton: false,
@@ -1364,7 +1367,6 @@ def _render_html(payload: dict[str, Any]) -> str:
       for (let i = 0; i < POINTS.length; i++) {{
         const pt = POINTS[i];
         const marker = L.circleMarker([pt[0], pt[1]], {{
-          renderer: canvasRenderer,
           ...getDefaultMarkerStyle(),
         }});
 
