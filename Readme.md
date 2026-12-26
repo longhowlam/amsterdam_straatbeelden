@@ -147,6 +147,7 @@ In deze repository staan twee bestanden om direct met deze API's aan de slag te 
 * **`amsterdam_panorama_demo.ipynb`** — interactief Jupyter notebook met uitgewerkte voorbeelden voor adressen, jaarfilters, WGS84/RD-coördinaten, 4-richtingen kompasviews, 360°-downloads én zero-shot beeldanalyse / embeddings met **Google SigLIP 2**.
 * **`amsterdam_wijken_analyse.py`** & **`amsterdam_wijken_siglip_analyse.ipynb`** — hervatbare bulk-pipeline voor 7.500 gestratificeerde straatbeelden over alle 110 Amsterdamse wijken, parallelle thumbnail-downloads, batched SigLIP 2-scoring (Nederlands) en interactieve Folium-kaarten per kenmerk.
 * **`amsterdam_straatbeelden_zoeken.ipynb`** — razendsnelle natural-language zoekmachine, image-to-image zoekfunctie, GPS-pinkaarten met foto-popups en interactieve 2D wijk-UMAP (Plotly Express) rechtstreeks op de opgeslagen 7.477 SigLIP 2-embeddings.
+* **`build_standalone_dashboard.py`** & **`amsterdam_wijken_dashboard.html`** — genereert een 100% zelfstandige interactieve HTML-webapp met linker bedieningspaneel (kaarttype, SigLIP 2-kenmerk, stadsdeel-filter, top 5 wijken) en rechterpaneel met twee tabs (**Kaart & Wijken** incl. 7.477 subtiele punten met online thumbnail-hover + **README & Werkwijze**).
 
 ### Snel voorbeeld in Python
 
