@@ -1,0 +1,15 @@
+# Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Python cache, venv, model cache & tests
+backend/__pycache__/
+backend/**/__pycache__/
+backend/.pytest_cache/
+.venv/
+.hf_cache/
+*.pyc
+
+# Lokale omgeving
+.env

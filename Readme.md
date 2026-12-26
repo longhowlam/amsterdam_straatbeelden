@@ -148,6 +148,7 @@ In deze repository staan de volgende scripts, notebooks en visualisaties om dire
 * **`amsterdam_wijken_analyse.py`** & **`amsterdam_wijken_siglip_analyse.ipynb`** — hervatbare bulk-pipeline voor 7.500 gestratificeerde straatbeelden over alle 110 Amsterdamse wijken, parallelle thumbnail-downloads, batched SigLIP 2-scoring (Nederlands) en interactieve Folium-kaarten per kenmerk.
 * **`amsterdam_straatbeelden_zoeken.ipynb`** — razendsnelle natural-language zoekmachine, image-to-image zoekfunctie, GPS-pinkaarten met foto-popups en interactieve 2D wijk-UMAP (Plotly Express) rechtstreeks op de opgeslagen 7.477 SigLIP 2-embeddings.
 * **`build_standalone_dashboard.py`** & **`amsterdam_wijken_dashboard.html`** — genereert een 100% zelfstandige interactieve HTML-webapp met linker bedieningspaneel (kaarttype, SigLIP 2-kenmerk, stadsdeel-filter, top 5 wijken) en rechterpaneel met twee tabs (**Kaart & Wijken** incl. 7.477 subtiele punten met online thumbnail-hover + **README & Werkwijze**).
+* **`amsterdam_wijken_app/`** — volledige, portable **React + TypeScript + Python FastAPI** webapplicatie met live natural-language prompt-zoeken via **Google SigLIP 2** op alle 7.477 embeddings (klaar voor zowel lokaal gebruik als directe deployment op een Linux VPS, mét of zonder Docker).
 
 ### Snel voorbeeld in Python
 
@@ -197,5 +198,176 @@ Voor directe verkenning zonder Python of Jupyter is er een **100% zelfstandige i
 conda activate datascience
 python build_standalone_dashboard.py --data-dir wijk_analyse_7500 -o amsterdam_wijken_dashboard.html
 ```
+
+---
+
+## 6. Webapplicatie met live SigLIP 2 Prompt-zoeken (`amsterdam_wijken_app/`)
+
+Naast de statische standalone HTML-file staat in de zelfstandige subdirectory **`amsterdam_wijken_app/`** een volledige **React + TypeScript + Python FastAPI** webapplicatie. Deze biedt exact dezelfde kaart- en wijkanalyse als de standalone HTML, maar voegt een **live prompt-zoekveld** toe waarmee gebruikers vrij in het Nederlands of Engels door alle **7.477 Amsterdamse straatbeelden** kunnen zoeken.
+
+### Wat zit erin?
+* **React + TypeScript + Vite + Leaflet frontend (`amsterdam_wijken_app/frontend/`):**
+  * Zelfde twee-koloms indeling met 4 PDOK-basiskaarten (*Grijs*, *Pastel*, *Standaard*, *Luchtfoto*), de 8 voorberekende SigLIP 2-kenmerken, `Top matches` / `Alle (7.477)` / `Uit`, wijk-dekking, stadsdeel-filter en klikbare Top 5 wijken.
+  * **Vrij zoeken (prompt-box):** typ een willekeurige prompt (bijv. *"een brug over een gracht"*, *"gezellige terrasjes"*, *"tram in de straat"*, *"graffiti"*). Zowel alle **110 wijkvlakken** (gemiddelde prompt-score per wijk) als de **best matchende punten** op de kaart kleuren direct mee, inclusief live online Amsterdam Panorama-thumbnails op hover/klik.
+  * **3 tabs rechts:** `Kaart & Wijken`, `Top resultaten` (top-24 thumbnail-galerij die bij klik naar die locatie op de kaart vliegt) en `README & Werkwijze`.
+* **Python FastAPI + SigLIP 2 backend (`amsterdam_wijken_app/backend/`):**
+  * Gebruikt **exact hetzelfde model** (`google/siglip2-base-patch16-naflex`) en dezelfde `logit_scale`/`logit_bias`/`sigmoid`-berekening als de opgeslagen `7.477 × 768` embeddings (`image_embeddings.npz`).
+  * Geeft na opstarten automatisch `vision_model` vrij (`DROP_VISION_MODEL=true`, scheelt ~350 MB RAM op kleine VPS'en), gebruikt een in-memory LRU-cache (`256` prompts) en IP rate-limiting (`30` prompts/min).
+  * **Slechts ~14 MB data nodig (`amsterdam_wijken_app/data/`):** alleen `image_embeddings.npz`, `siglip_scores.csv`, `wijk_samenvatting.csv` en `wijken.geojson` — de 7.477 lokale JPG-thumbnails hoeven **niet** mee naar de server.
+
+---
+
+### Heb je Docker echt nodig?
+
+**Nee — Docker is volledig optioneel.**
+
+In productie serveert **één enkel Python-proces** (`uvicorn` met FastAPI) zowel de `/api/*`-endpoints als de gebouwde React-frontend (`frontend/dist/`). Je hebt in productie dus geen aparte Node.js-server nodig en ook geen Docker.
+
+| Methode | Voordelen | Wanneer kiezen? |
+| :--- | :--- | :--- |
+| **Zonder Docker (`venv` + `systemd`)** | Laagste RAM- en schijfverbruik (ideaal voor een kleine 2 GB VPS), geen Docker-kennis nodig, snelle updates met `git pull && systemctl restart`. | Als je een gewone Ubuntu/Debian VPS hebt en de boel zo simpel en licht mogelijk wilt houden. |
+| **Met Docker (`docker compose`)** | 100% reproduceerbaar op elke Linux-distro, geen gedoe met Python/Node-versies op de host, en via `--profile https` binnen 1 minuut automatische HTTPS met Caddy. | Als je Docker al gebruikt op je VPS of de app eenvoudig tussen servers/cloudproviders wilt verhuizen. |
+
+---
+
+### A. Lokaal draaien (Windows / macOS / Linux)
+
+#### 1. Data klaarzetten (~14 MB, eenmalig)
+```powershell
+python amsterdam_wijken_app\scripts\prepare_data.py
+```
+
+#### 2. Optie 1 — Alles in één commando (productie-modus)
+Bouw de frontend één keer en laat FastAPI zowel de API als de React-app serveren:
+```powershell
+cd amsterdam_wijken_app\frontend
+npm install
+npm run build
+
+cd ..\backend
+conda activate datascience
+# (eenmalig indien nog niet aanwezig: pip install fastapi "uvicorn[standard]")
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+Open **`http://127.0.0.1:8000`** in je browser.
+
+#### 3. Optie 2 — Development-modus (met Vite hot reload)
+Start de backend in terminal 1:
+```powershell
+conda activate datascience
+cd amsterdam_wijken_app\backend
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+Start de React dev-server in terminal 2 (stuurt `/api/*` automatisch door naar poort `8000`):
+```powershell
+cd amsterdam_wijken_app\frontend
+npm run dev
+```
+Open **`http://localhost:5173`** in je browser.
+
+---
+
+### B. Draaien op een Linux VPS — ZONDER Docker (Ubuntu / Debian)
+
+**Minimale VPS-specificaties:** min. **2 GB RAM** (+ 2 GB swap), aanbevolen **4 GB RAM**, 2 vCPU (~€4–€7/mnd bijv. Hetzner CX22) en ~3 GB vrije schijfruimte.
+
+#### Stap 1 — Kopieer de map `amsterdam_wijken_app/` naar je VPS
+Via Git clone of rechtstreeks met `scp`/`rsync` (inclusief `amsterdam_wijken_app/data/`, ~14 MB):
+```bash
+rsync -avz --exclude 'frontend/node_modules' --exclude 'frontend/dist' \
+  amsterdam_wijken_app/ user@jouw-vps-ip:/opt/amsterdam_wijken_app/
+```
+
+#### Stap 2 — Installeer Python & Node.js op de VPS en bouw de frontend
+```bash
+sudo apt update
+sudo apt install -y python3 python3-venv python3-pip nodejs npm
+
+cd /opt/amsterdam_wijken_app/frontend
+npm ci
+npm run build
+# Tip: je kunt frontend/dist ook lokaal bouwen en meekopiëren; dan is Node.js op de VPS niet eens nodig!
+```
+
+#### Stap 3 — Maak een Python `venv` en installeer CPU-only PyTorch + backend
+```bash
+cd /opt/amsterdam_wijken_app
+python3 -m venv .venv
+source .venv/bin/activate
+
+# CPU-only PyTorch voorkomt een ~2,5 GB CUDA-download
+pip install --upgrade pip
+pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.6.0+cpu
+pip install -r backend/requirements.txt
+
+cp .env.example .env
+```
+
+#### Stap 4 — Test direct en maak er een `systemd`-service van
+Snelle test:
+```bash
+cd /opt/amsterdam_wijken_app/backend
+/opt/amsterdam_wijken_app/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+```
+*(De eerste keer wordt `google/siglip2-base-patch16-naflex` eenmalig in de Hugging Face cache opgeslagen; daarna start de app in ~3–5 seconden.)*
+
+Om de app blijvend op de achtergrond te laten draaien (en automatisch te herstarten na een reboot), maak `/etc/systemd/system/amsterdam-wijken.service`:
+```ini
+[Unit]
+Description=Amsterdamse Wijken SigLIP 2 Webapp
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/opt/amsterdam_wijken_app/backend
+EnvironmentFile=/opt/amsterdam_wijken_app/.env
+Environment=HF_HOME=/opt/amsterdam_wijken_app/.hf_cache
+Environment=DATA_DIR=/opt/amsterdam_wijken_app/data
+Environment=STATIC_DIR=/opt/amsterdam_wijken_app/frontend/dist
+ExecStart=/opt/amsterdam_wijken_app/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=*
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+Activeer en start de service:
+```bash
+sudo mkdir -p /opt/amsterdam_wijken_app/.hf_cache
+sudo chown -R www-data:www-data /opt/amsterdam_wijken_app
+sudo systemctl daemon-reload
+sudo systemctl enable --now amsterdam-wijken
+sudo systemctl status amsterdam-wijken
+```
+
+#### Stap 5 — Publiek bereikbaar maken met automatische HTTPS (Caddy, 2 minuten werk)
+Installeer [Caddy](https://caddyserver.com/docs/install) op Ubuntu/Debian (`sudo apt install -y caddy`) en zet in `/etc/caddy/Caddyfile`:
+```caddyfile
+wijken.jouwdomein.nl {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8000
+}
+```
+Herlaad Caddy (`sudo systemctl reload caddy`) en je app is direct voor iedereen bereikbaar via **`https://wijken.jouwdomein.nl`** met automatisch vernieuwd Let's Encrypt SSL-certificaat. *(Heb je geen eigen domein? Laat Uvicorn dan op `--host 0.0.0.0 --port 8000` luisteren en open poort 8000 in `ufw`.)*
+
+---
+
+### C. Draaien op een Linux VPS — MET Docker (optioneel)
+
+Als je liever containers gebruikt, staan `Dockerfile`, `docker-compose.yml` en `Caddyfile` al klaar in `amsterdam_wijken_app/`:
+
+```bash
+cd amsterdam_wijken_app
+cp .env.example .env
+
+# Direct op poort 8000 (HTTP):
+docker compose up -d --build
+
+# Of met eigen domein + automatische HTTPS (zet eerst APP_DOMAIN=wijken.jouwdomein.nl in .env):
+docker compose --profile https up -d --build
+```
+
+Zie ook [amsterdam_wijken_app/README.md](amsterdam_wijken_app/README.md) voor alle omgevingsvariabelen en troubleshooting.
 
 

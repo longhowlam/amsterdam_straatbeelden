@@ -1,0 +1,49 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: amsterdam-wijken-app
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      DATA_DIR: /app/data
+      STATIC_DIR: /app/frontend/dist
+      HF_HOME: /app/hf_cache
+      MODEL_ID: ${MODEL_ID:-google/siglip2-base-patch16-naflex}
+      LOCAL_FILES_ONLY: ${LOCAL_FILES_ONLY:-false}
+      DROP_VISION_MODEL: ${DROP_VISION_MODEL:-true}
+      PROMPT_CACHE_SIZE: ${PROMPT_CACHE_SIZE:-256}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-30}
+      MAX_PROMPT_LENGTH: ${MAX_PROMPT_LENGTH:-200}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    volumes:
+      # De ~14 MB voorberekende dataset (read-only)
+      - ./data:/app/data:ro
+      # Persistente Hugging Face modelcache zodat herstarts in ~3-5 sec gaan
+      - hf_cache:/app/hf_cache
+
+  # Optioneel: start met `docker compose --profile https up -d --build`
+  # voor automatische Let's Encrypt HTTPS op je eigen domein (APP_DOMAIN in .env)
+  caddy:
+    image: caddy:2-alpine
+    container_name: amsterdam-wijken-caddy
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  hf_cache:
+  caddy_data:
+  caddy_config:
